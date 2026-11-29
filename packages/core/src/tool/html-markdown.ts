@@ -50,7 +50,9 @@ type Chunk = string | { raw: string }
 export const MAX_MARKDOWN_BYTES = 5 * 1024 * 1024
 const CONTENT_BYTES = MAX_MARKDOWN_BYTES - 64 * 1024
 
-export function convertHTMLToMarkdown(html: string) {
+// `baseURL` is the address the HTML was served from. Links in the HTML are relative to it, and Markdown has no
+// document to inherit that from, so resolving them keeps the converted links usable.
+export function convertHTMLToMarkdown(html: string, baseURL?: string) {
   const output: Chunk[] = []
   const stack: Frame[] = []
   const encoder = new TextEncoder()
@@ -182,6 +184,8 @@ export function convertHTMLToMarkdown(html: string) {
       )
     }
   }
+  const resolve = (value: string) =>
+    baseURL && value && URL.canParse(value, baseURL) ? new URL(value, baseURL).href : value
   const destination = (value: string) => value.replace(/([\\()])/g, "\\$1").replace(/[\t\n\r ]+/g, "%20")
   const title = (value: string | undefined) =>
     value
@@ -190,7 +194,8 @@ export function convertHTMLToMarkdown(html: string) {
           .trim()
           .replace(/([\\"])/g, "\\$1")}"`
       : ""
-  const closeLink = (link: NonNullable<Frame["link"]>) => append(`](${destination(link.href)}${title(link.title)})`)
+  const closeLink = (link: NonNullable<Frame["link"]>) =>
+    append(`](${destination(resolve(link.href))}${title(link.title)})`)
   const inlineMarker = (name: string) => {
     if (name === "strong" || name === "b") return "**"
     if (name === "em" || name === "i") return "*"
@@ -379,7 +384,7 @@ export function convertHTMLToMarkdown(html: string) {
       }
       if (name === "img") {
         const alt = (attributes.alt ?? "").replace(/([\\\]])/g, "\\$1")
-        const close = `](${destination(attributes.src ?? "")}${title(attributes.title)})`
+        const close = `](${destination(resolve(attributes.src ?? ""))}${title(attributes.title)})`
         const open = "!["
         const available = CONTENT_BYTES - outputBytes - encoder.encode(open + close).byteLength
         inline(`${open}${sliceBytes(alt, Math.max(0, available))}${close}`, true)

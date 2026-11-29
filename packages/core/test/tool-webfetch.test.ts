@@ -98,6 +98,13 @@ describe("WebFetchTool helpers", () => {
     )
   })
 
+  test("resolves link and image destinations against the address that served the HTML", () => {
+    const html = `<p><a href="/docs/api">api</a><a href="guide">guide</a><a href="#install">install</a><a href="https://other.test/x">other</a></p><p><img src="diagram.png" alt="diagram"></p>`
+    expect(WebFetchTool.convertHTMLToMarkdown(html, "https://example.com/docs/reference/page.html")).toBe(
+      `[api](https://example.com/docs/api)[guide](https://example.com/docs/reference/guide)[install](https://example.com/docs/reference/page.html#install)[other](https://other.test/x)\n\n![diagram](https://example.com/docs/reference/diagram.png)`,
+    )
+  })
+
   test("preserves inline and preformatted code verbatim with safe fences", () => {
     const html = `<p>Use <code>say(\`hello\`)</code> now.</p><pre><code class="language-ts">const fence = \`\`\`\n&amp; stays decoded</code></pre>`
     expect(WebFetchTool.convertHTMLToMarkdown(html)).toBe(
@@ -535,6 +542,33 @@ describe("WebFetchTool registration", () => {
       (server) => Effect.promise(() => server.stop(true)),
     )
   })
+
+  it.effect("resolves HTML links against the redirect target that served the page", () =>
+    Effect.gen(function* () {
+      reset()
+      const registry = yield* Tool.Service
+      respond = (request) =>
+        Effect.succeed(
+          new URL(request.url).pathname === "/start"
+            ? new Response("", { status: 302, headers: { location: "/docs/reference/page.html" } })
+            : new Response(`<p><a href="guide">guide</a></p><p><img src="diagram.png" alt="diagram"></p>`, {
+                headers: { "content-type": "text/html; charset=utf-8" },
+              }),
+        )
+
+      expect(
+        yield* executeTool(registry, call({ url: "https://example.com/start", format: "markdown" })),
+      ).toMatchObject({
+        status: "completed",
+        content: [
+          {
+            type: "text",
+            text: `[guide](https://example.com/docs/reference/guide)\n\n![diagram](https://example.com/docs/reference/diagram.png)`,
+          },
+        ],
+      })
+    }),
+  )
 
   it.effect("stops at a redirect target the rules deny", () =>
     Effect.gen(function* () {
