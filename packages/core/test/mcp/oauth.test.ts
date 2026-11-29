@@ -34,6 +34,8 @@ interface Options {
   readonly metadata?: Record<string, unknown>
   /** Only a token of `a2` is accepted at /mcp; anything else gets a 401. */
   readonly guarded?: boolean
+  /** /mcp refuses every token, including the one its token endpoint just issued. */
+  readonly rejectsRefreshed?: boolean
 }
 
 /** How the token endpoint answers. */
@@ -104,6 +106,8 @@ const authServer = (options: Options = {}) => {
       state.paths.push(url.pathname)
       const prm: string | undefined = metadataPaths[options.prm ?? "none"]
       if (url.pathname === "/mcp") {
+        if (options.rejectsRefreshed)
+          return new Response(null, { status: 401, headers: { "WWW-Authenticate": 'Bearer error="invalid_token"' } })
         if (options.guarded && request.headers.get("authorization") === "Bearer a2") return mcp(request)
         return new Response(null, {
           status: 401,
@@ -728,6 +732,15 @@ const refreshes: ReadonlyArray<{
     run: async (server, saved) => {
       server.state.token = { _tag: "Reject", error: "invalid_grant" }
       expect(failure(await connect(await saved.provider(), server.url))).toBeInstanceOf(McpClient.NeedsAuthError)
+      expect(await saved.stored()).toBeUndefined()
+    },
+  },
+  {
+    name: "signs out when the server refuses the token it just refreshed",
+    server: { rejectsRefreshed: true },
+    run: async (server, saved) => {
+      expect(failure(await connect(await saved.provider(), server.url))).toBeInstanceOf(McpClient.NeedsAuthError)
+      expect(server.state.tokens.map((body) => body.get("grant_type"))).toEqual(["refresh_token"])
       expect(await saved.stored()).toBeUndefined()
     },
   },

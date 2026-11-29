@@ -1031,8 +1031,19 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
   }
 
   const error = Cause.squash(exit.cause)
-  if (error instanceof UnauthorizedError || error instanceof InsufficientScopeError)
+  const authentication =
+    error instanceof UnauthorizedError ||
+    (error instanceof SdkHttpError && error.code === SdkErrorCode.ClientHttpAuthentication)
+  if (authentication || error instanceof InsufficientScopeError) {
+    // A credential this attempt refreshed and the server refused anyway is unusable: its refresh token belongs to
+    // the rejected session, so every later start would refresh it again into another 401.
+    const provider = options.authProvider
+    if (authentication && provider) {
+      const { McpOAuth } = yield* Effect.promise(() => import("./oauth.js"))
+      yield* Effect.promise(() => McpOAuth.discardRefusedRefresh(provider))
+    }
     return yield* new NeedsAuthError({ server, message: error.message })
+  }
   if (error instanceof UnsupportedProtocolVersionError)
     return yield* new ConnectError({
       server,

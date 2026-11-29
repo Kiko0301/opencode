@@ -52,6 +52,14 @@ const rejections = new Set<string>([
   OAuthErrorCode.UnauthorizedClient,
 ])
 
+// A refresh that minted a token the server still refused cannot be repeated into success: the refresh token belongs
+// to the same rejected session. The client drops that credential so the server asks for a new sign-in instead of
+// refreshing again on every start.
+const refusedRefreshes = new WeakMap<AuthProvider, () => Promise<void>>()
+export async function discardRefusedRefresh(provider: AuthProvider) {
+  await refusedRefreshes.get(provider)?.()
+}
+
 export const loggedFetch = (fields: { readonly server: string; readonly directory?: string }) =>
   Effect.gen(function* () {
     const run = Effect.runPromiseWith(yield* Effect.context())
@@ -360,7 +368,7 @@ export const connectProvider = Effect.fnUntraced(function* (input: {
   // The token last sent. A 401 refreshes only while the row still holds it: another connection or process may
   // have refreshed it already.
   let presented: string | undefined
-  return {
+  const provider: AuthProvider = {
     token: () =>
       run(
         Effect.gen(function* () {
@@ -403,9 +411,11 @@ export const connectProvider = Effect.fnUntraced(function* (input: {
             ),
           )
           if (!value) return yield* Effect.fail(refused())
+          refusedRefreshes.set(provider, () => run(credentials.remove(id)))
         }),
       ),
   }
+  return provider
 })
 
 // Refreshes with the discovery the login saved, or discovers as the login did and saves the result.
