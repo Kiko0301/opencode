@@ -88,6 +88,25 @@ describe("PersistentPty session cleanup", () => {
   )
 })
 
+describe("PersistentPty login shells", () => {
+  it.live("adds the login flag for a shell that reads login startup files", () =>
+    Effect.gen(function* () {
+      const daemon = yield* fakeDaemon()
+      yield* Effect.gen(function* () {
+        const pty = yield* PersistentPty.Service
+        const directory = yield* tmpdirScoped()
+        const sessionID = Session.ID.make("ses_login")
+
+        yield* pty.create(sessionID, { command: "zsh", args: ["-i"], cwd: directory.path, title: "login", env: {} })
+        expect(daemon.requests.at(-1)).toMatchObject({ op: "create_pty", program: "zsh", args: ["-i", "-l"] })
+
+        yield* pty.create(sessionID, { command: "nu", args: ["-i"], cwd: directory.path, title: "other", env: {} })
+        expect(daemon.requests.at(-1)).toMatchObject({ op: "create_pty", program: "nu", args: ["-i"] })
+      }).pipe(Effect.provide(layer(daemon)))
+    }),
+  )
+})
+
 describe("PersistentPty rename", () => {
   it.live("renames a terminal, publishes the update and clears the user title", () =>
     Effect.gen(function* () {
