@@ -15,16 +15,20 @@ export interface App {
 }
 
 function parseHeaders(value?: string) {
-  return value
-    ? value.split(",").reduce(
-        (acc, entry) => {
-          const [key, ...value] = entry.split("=")
-          acc[key] = value.join("=")
-          return acc
-        },
-        {} as Record<string, string>,
-      )
-    : undefined
+  if (value === undefined) return undefined
+  return Object.fromEntries(
+    value.split(",").flatMap((entry) => {
+      const index = entry.indexOf("=")
+      const key = entry.slice(0, index).trim()
+      if (index < 1 || !key) return []
+      try {
+        return [[key, decodeURIComponent(entry.slice(index + 1).trim())]]
+      } catch {
+        // An invalid encoded value must not prevent the other headers from being exported.
+        return []
+      }
+    }),
+  )
 }
 
 function resourceAttributes() {
