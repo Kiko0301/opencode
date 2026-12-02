@@ -92,10 +92,19 @@ export function parseRemote(input: string): RemoteReference {
 }
 
 export function validateBranch(branch: string): void {
-  if (/^[A-Za-z0-9/_.-]+$/.test(branch) && !branch.startsWith("-") && !branch.includes("..")) return
+  if (
+    /^[A-Za-z0-9/_.-]+$/.test(branch) &&
+    branch !== "HEAD" &&
+    !branch.startsWith("-") &&
+    !branch.endsWith(".") &&
+    !branch.includes("..") &&
+    branch.split("/").every((part) => part.length > 0 && !part.startsWith(".") && !part.endsWith(".lock"))
+  )
+    return
   throw new InvalidBranchError({
     branch,
-    message: "Branch must contain only alphanumeric characters, /, _, ., and -, and cannot start with - or contain ..",
+    message:
+      "Branch must contain only alphanumeric characters, /, _, ., and -, with no empty, dot-prefixed, or .lock-suffixed components; leading -, trailing ., .., and HEAD are not allowed",
   })
 }
 

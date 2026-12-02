@@ -68,6 +68,27 @@ describe("Repository", () => {
   })
 
   test.each([
+    "topic/",
+    "topic.",
+    "topic//child",
+    "topic.lock",
+    "topic.lock/child",
+    "/topic",
+    ".topic",
+    "topic/.child",
+    "HEAD",
+  ])("rejects the invalid Git branch name %s", (branch) => {
+    expect(() => Repository.validateBranch(branch)).toThrow(Repository.InvalidBranchError)
+  })
+
+  test.each(["main", "feature/docs.v1", "topic.locked", "topic-lock", "topic/-child"])(
+    "accepts the valid Git branch name %s",
+    (branch) => {
+      expect(() => Repository.validateBranch(branch)).not.toThrow()
+    },
+  )
+
+  test.each([
     "..:repo",
     "git@..:repo",
     "../owner/repo",
