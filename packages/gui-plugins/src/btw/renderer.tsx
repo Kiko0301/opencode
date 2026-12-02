@@ -1,6 +1,6 @@
 import { createMemo, lazy, onCleanup, Show, Suspense } from "solid-js"
 import { Icon } from "@opencode/ui/icon"
-import { Command, createKeyed, usePanel, type PanelTab, type Plugin } from "@opencode/plugin/gui"
+import { Command, createKeyed, usePanel, type MountedSession, type PanelTab, type Plugin } from "@opencode/plugin/gui"
 import { BuiltinPanel, onIdle } from "@opencode/plugin/gui/builtin"
 import type Btw from "./index"
 import type { BtwTabView } from "./machine"
@@ -14,6 +14,8 @@ const setup: Plugin.Setup<typeof Btw> = (ctx) => {
   const btw = createBtw(ctx)
   // Changes when a session mounts or unmounts, not on every switch between sessions.
   const mounted = createMemo(() => !!sessions.current())
+  // A subagent shares its shell tab's strip, including the parent session's side questions.
+  const owner = (session: MountedSession) => sessions.list().find((item) => item.tab === session.tab) ?? session
 
   // Tab objects per session, reused so strip updates and session switches do not rebuild a trigger.
   const tabs = new Map<string, Map<string, PanelTab>>()
@@ -63,7 +65,7 @@ const setup: Plugin.Setup<typeof Btw> = (ctx) => {
     list: (input) => {
       if (input.open.length === 0) return []
 
-      const session = input.session
+      const session = owner(input.session)
       const cache = tabs.get(session.key) ?? new Map<string, PanelTab>()
       tabs.set(session.key, cache)
 
@@ -85,8 +87,8 @@ const setup: Plugin.Setup<typeof Btw> = (ctx) => {
           label: (state) => (
             <div class="flex min-w-0 items-center gap-1.5">
               <Icon name="comment" class="shrink-0" />
-              <span class="truncate">{title(btw.tab(state.session, id))}</span>
-              <Show when={btw.unread(state.session, id)}>
+              <span class="truncate">{title(btw.tab(owner(state.session), id))}</span>
+              <Show when={btw.unread(owner(state.session), id)}>
                 <span
                   role="img"
                   aria-label={ctx.t("tab.unread")}
@@ -106,18 +108,19 @@ const setup: Plugin.Setup<typeof Btw> = (ctx) => {
       const panel = usePanel()
       createKeyed(
         () => panel.visible() && props.tab.id,
-        (id) => btw.seen(props.session, id),
+        (id) => btw.seen(owner(props.session), id),
       )
 
       return (
         <Suspense>
-          <SessionBtwPanel btw={btw} session={props.session} id={props.tab.id} />
+          <SessionBtwPanel btw={btw} session={owner(props.session)} id={props.tab.id} />
         </Suspense>
       )
     },
     close: (input) => {
-      btw.remove(input.session, input.tab.id)
-      tabs.get(input.session.key)?.delete(input.tab.id)
+      const session = owner(input.session)
+      btw.remove(session, input.tab.id)
+      tabs.get(session.key)?.delete(input.tab.id)
     },
   })
 }

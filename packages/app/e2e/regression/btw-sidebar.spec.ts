@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test"
 import { sessionHref } from "../utils/app"
 import { openSession } from "../utils/workspace"
+import { assistantMessage, toolPart, userMessage } from "../utils/timeline"
 import { expectSessionTitle } from "../utils/waits"
 
 test.use({ viewport: { width: 1440, height: 900 } })
@@ -134,6 +135,64 @@ test("isolates concurrent side questions and makes interrupted and blank answers
   await expect(panel.getByText("Couldn’t answer that question", { exact: true })).toHaveCount(0)
   expect(attempts.filter((item) => item.includes("blank question"))).toHaveLength(2)
   expect(prompts).toEqual([])
+})
+
+test("keeps side questions with their parent session while visiting a subagent", async ({ page }) => {
+  const parent = { id: "ses_btw_parent", title: "Parent session" }
+  const child = { id: "ses_btw_child", title: "Child session", parentID: parent.id }
+  const generations: { sessionID: string; prompt: string }[] = []
+
+  const messages = [
+    userMessage(),
+    assistantMessage([
+      toolPart(
+        "prt_btw_subagent",
+        "subagent",
+        "completed",
+        { description: "Inspect the child", agent: "explore", prompt: "Inspect the delegated work." },
+        { metadata: { sessionID: child.id } },
+      ),
+    ]),
+  ]
+
+  const { editor } = await openSession(page, {
+    name: "BtwSubagent",
+    sessions: [parent, child],
+    seed: { tabs: [parent.id] },
+    pageMessages: (id) => ({ items: id === parent.id ? messages : [] }),
+    generate: (input) => {
+      generations.push(input)
+
+      return { text: generations.length === 1 ? "" : "The answer belongs to the parent." }
+    },
+  })
+
+  const panel = page.locator('[data-slot="session-btw-panel"]')
+  const tab = page.getByRole("tab", { name: "parent question", exact: true })
+  const childLink = page.locator(`a[href="${sessionHref(child.id)}"]`)
+  await editor.fill("/btw parent question")
+  await editor.press("Enter")
+  await expect(panel.getByRole("button", { name: "Retry", exact: true })).toBeVisible()
+  await childLink.click()
+  await expectSessionTitle(page, "Inspect the child")
+  await expect(tab).toBeVisible()
+  await panel.getByRole("button", { name: "Retry", exact: true }).click()
+  await expect(panel.getByText("The answer belongs to the parent.", { exact: true })).toBeVisible()
+  expect(generations.map((input) => input.sessionID)).toEqual([parent.id, parent.id])
+
+  await page.locator('[data-slot="session-title-parent"]').click()
+  await expectSessionTitle(page, parent.title)
+  await expect(tab).toHaveAttribute("data-selected", "")
+  await expect(panel.getByText("The answer belongs to the parent.", { exact: true })).toBeVisible()
+  await childLink.click()
+  await expectSessionTitle(page, "Inspect the child")
+  await tab.click({ button: "middle" })
+  await expect(tab).toHaveCount(0)
+  await page.locator('[data-slot="session-title-parent"]').click()
+  await expectSessionTitle(page, parent.title)
+  await page.reload()
+  await expectSessionTitle(page, parent.title)
+  await expect(tab).toHaveCount(0)
 })
 
 test("marks a side question answered behind another tab until it is shown", async ({ page }) => {
