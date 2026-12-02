@@ -36,13 +36,16 @@ function flatten(
   seen = new WeakSet<object>(),
 ): Array<readonly [string, unknown]> {
   if (seen.has(input)) return [[prefix, "[Circular]"]]
-  seen.add(input)
   const entries = Object.entries(input)
   if (entries.length === 0 && prefix) return [[prefix, input]]
-  return entries.flatMap(([key, value]) => {
+  seen.add(input)
+  const fields = entries.flatMap(([key, value]) => {
     const path = prefix ? `${prefix}.${key}` : key
     return plain(value) ? flatten(value, path, seen) : [[path, value] as const]
   })
+  // Only ancestors are circular; another field can legitimately reference the same object.
+  seen.delete(input)
+  return fields
 }
 
 function plain(input: unknown): input is Record<string, unknown> {

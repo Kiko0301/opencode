@@ -112,6 +112,36 @@ test("file logger appends concurrent runs with a run on every line", async () =>
   expect(lines.every((line) => !line.startsWith("{"))).toBe(true)
 })
 
+test("file logger distinguishes repeated references from ancestor cycles", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "opencode-log-test-"))
+  await using _ = {
+    async [Symbol.asyncDispose]() {
+      await fs.rm(dir, { recursive: true, force: true })
+    },
+  }
+  const file = path.join(dir, "opencode.log")
+  const shared = { value: 42 }
+  const empty = {}
+  const cycle: Record<string, unknown> = { shared }
+  cycle.self = cycle
+
+  await Effect.logInfo({ first: shared, second: shared, empty, otherEmpty: empty, cycle, again: cycle }).pipe(
+    Effect.annotateLogs({ first: shared, second: shared }),
+    Effect.provide(Logger.layer([fileLogger(file, "run-a")]).pipe(Layer.provide(NodeFileSystem.layer), Layer.orDie)),
+    Effect.scoped,
+    Effect.runPromise,
+  )
+
+  const line = (await Bun.file(file).text()).trim()
+  expect(line).toContain("first.value=42 second.value=42")
+  expect(line).toContain("empty={} otherEmpty={}")
+  expect(line).toContain("cycle.shared.value=42")
+  expect(line).toContain("cycle.self=[Circular]")
+  expect(line).toContain("again.shared.value=42")
+  expect(line).toContain("again.self=[Circular]")
+  expect(line).not.toContain("second=[Circular]")
+})
+
 test("file logger flattens nested objects", async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "opencode-log-test-"))
   await using _ = {
