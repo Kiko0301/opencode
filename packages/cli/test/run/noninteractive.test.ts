@@ -4,6 +4,7 @@ import {
   OpenCode,
   type EventSubscribeOutput,
   type ExperimentalJobListOutput,
+  type ModelListOutput,
   type SessionActiveOutput,
   type SessionInboxListOutput,
   type SessionMessageAssistantTool,
@@ -267,6 +268,7 @@ async function run(input: {
   jobs?: () => ExperimentalJobListOutput
   inbox?: (sessionID: string) => SessionInboxListOutput
   active?: () => SessionActiveOutput
+  models?: () => Promise<ModelListOutput>
   terminalDelay?: number
   signal?: AbortSignal
 }) {
@@ -292,6 +294,7 @@ async function run(input: {
   })()
   spyOn(sdk.event, "subscribe").mockImplementation((() => stream) as typeof sdk.event.subscribe)
   spyOn(sdk.permission, "list").mockImplementation(() => ok([]) as never)
+  spyOn(sdk.model, "list").mockImplementation(() => input.models?.() ?? ok({ location, data: [] }))
   spyOn(sdk.session.form, "list").mockImplementation(
     (request) => ok(input.pendingForms?.filter((item) => item.sessionID === request.sessionID) ?? []) as never,
   )
@@ -390,6 +393,79 @@ const subagentJob: ExperimentalJobListOutput[number] = {
 }
 
 describe("runNonInteractivePrompt", () => {
+  const model = {
+    id: "test-model",
+    modelID: "upstream-model",
+    providerID: "test",
+    name: "Custom Model Name",
+    capabilities: { tools: true, input: ["text"], output: ["text"] },
+    variants: [],
+    time: { released: 0 },
+    cost: [],
+    status: "active",
+    enabled: true,
+    limit: { context: 1000, output: 100 },
+  } satisfies ModelListOutput["data"][number]
+  const catalog = {
+    location,
+    data: [{ ...model, providerID: "other", name: "Other provider name" }, model],
+  } satisfies ModelListOutput
+
+  test.each([
+    { name: "the configured name for the matching provider", data: catalog.data, expected: "Custom Model Name" },
+    { name: "the ID for an empty catalog", data: [], expected: "test-model" },
+    { name: "the ID for another provider's model", data: catalog.data.slice(0, 1), expected: "test-model" },
+  ])("uses $name in run banners", async ({ data, expected }) => {
+    const models = mock(() => ok({ ...catalog, data: [...data] }))
+    const output = await capture({
+      models,
+      turn: (messageID) => [prompted(messageID), stepStarted(), settled()],
+    })
+    expect(output.stderr).toContain(`> build · ${expected}`)
+    expect(models).toHaveBeenCalledTimes(1)
+  })
+
+  test("falls back to the model ID when the catalog request fails", async () => {
+    const output = await capture({
+      models: () => Promise.reject(new Error("Catalog unavailable")),
+      turn: (messageID) => [prompted(messageID), stepStarted(), settled()],
+    })
+    expect(output.stderr).toContain("> build · test-model")
+    expect(output.exitCode).toBe(0)
+  })
+
+  test("loads the catalog before admitting the prompt and printing the first banner", async () => {
+    const response = Promise.withResolvers<ModelListOutput>()
+    const requested = Promise.withResolvers<void>()
+    const turn = mock((messageID: string) => [prompted(messageID), stepStarted(), settled()])
+    const running = capture({
+      models: () => {
+        requested.resolve()
+        return response.promise
+      },
+      turn,
+    })
+    await requested.promise
+    expect(turn).not.toHaveBeenCalled()
+    response.resolve(catalog)
+    const output = await running
+    expect(output.stderr).toContain("> build · Custom Model Name")
+  })
+
+  test("keeps JSON step output independent of the display catalog", async () => {
+    const models = mock(() => ok(catalog))
+    const output = await capture({
+      format: "json",
+      models,
+      turn: (messageID) => [prompted(messageID), stepStarted(), settled()],
+    })
+    expect(models).not.toHaveBeenCalled()
+    expect(jsonLines(output.stdout)).toEqual([
+      expect.objectContaining({ type: "step_start", part: expect.objectContaining({ messageID: "msg_assistant" }) }),
+    ])
+    expect(output.stdout).not.toContain("Custom Model Name")
+  })
+
   test("keeps formatted tool output and compact tool metadata in JSON", async () => {
     const output = await capture({ format: "json", turn: successfulGrep })
     const events = output.stdout

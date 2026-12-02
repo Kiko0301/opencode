@@ -66,10 +66,11 @@ const PERMISSION_REJECTED_FEEDBACK =
 export async function runNonInteractivePrompt(input: Input) {
   const controller = new AbortController()
   const stream = input.client.event.subscribe({ signal: controller.signal })[Symbol.asyncIterator]()
+  const rendering = renderer(input)
   if ((await stream.next()).done) throw new Error("Event stream disconnected before prompt admission")
 
   const messageID = SessionMessage.ID.create()
-  const render = renderer(input)
+  const render = await rendering
   const state = {
     phase: "running" as "running" | "settled" | "cancelling",
     promoted: false,
@@ -358,7 +359,14 @@ async function projectedMessages(client: OpenCodeClient, sessionID: string, mess
   }
 }
 
-function renderer(input: Input) {
+async function renderer(input: Input) {
+  const models =
+    input.format === "json"
+      ? []
+      : await input.client.model.list({ location: input.location }).then(
+          (result) => result.data,
+          () => [],
+        )
   const starts = new Map<string, { id: string; timestamp: number }>()
   const tools = new Map<string, Tool>()
   const steps = new Map<string, "started" | "ended">()
@@ -499,8 +507,12 @@ function renderer(input: Input) {
       // Each retried attempt of a step starts it again.
       if (event.type === "session.step.started" && !steps.has(event.data.assistantMessageID)) {
         const rest = { snapshot: event.data.snapshot }
-        if (!step("step-start", time, partID(event.id), event.data.assistantMessageID, rest))
-          block(`> ${event.data.agent} · ${event.data.model.id}`)
+        if (!step("step-start", time, partID(event.id), event.data.assistantMessageID, rest)) {
+          const model = models.find(
+            (model) => model.providerID === event.data.model.providerID && model.id === event.data.model.id,
+          )
+          block(`> ${event.data.agent} · ${model?.name || event.data.model.id}`)
+        }
         return
       }
       if (event.type === "session.step.ended") {
