@@ -762,7 +762,15 @@ describe("LocationServiceMap", () => {
             const crossed = yield* models
               .resolve(session, modelState.available, { kind: "primary", agent: Agent.ID.make("build") })
               .pipe(Effect.flip)
-            return { resolved, crossed, seen }
+            yield* hooks.register("session", "experimental.model.resolve", (event) =>
+              Effect.sync(() => {
+                Object.assign(event, { model: { providerID: router, modelID: "hidden" } })
+              }),
+            )
+            const malformed = yield* models
+              .resolve(session, modelState.available, { kind: "primary", agent: Agent.ID.make("build") })
+              .pipe(Effect.flip)
+            return { resolved, crossed, malformed, seen }
           }).pipe(Effect.scoped, Effect.provide(LocationServiceMap.Service.get(location)))
 
           expect(result.seen[0]).toEqual({ kind: "compaction", agent: "compaction", model: "auto" })
@@ -773,6 +781,12 @@ describe("LocationServiceMap", () => {
             _tag: "SessionRunnerModel.ModelUnavailableError",
             providerID: "other",
             modelID: "hidden",
+          })
+          expect(result.malformed).toMatchObject({
+            _tag: "SessionRunnerModel.ModelConfigurationError",
+            providerID: "router",
+            modelID: "auto",
+            detail: expect.stringContaining("experimental.model.resolve"),
           })
         }),
       ),

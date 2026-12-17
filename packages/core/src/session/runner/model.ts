@@ -137,6 +137,14 @@ const layer = Layer.effect(
           kind: request.kind,
           model: ref,
         })).model
+        if (!Schema.is(Model.Ref)(model))
+          return yield* new ModelResolver.ModelConfigurationError({
+            providerID: selected.info.providerID,
+            modelID: selected.info.id,
+            package: selected.info.package ?? "unknown",
+            detail:
+              "A plugin returned an invalid model from experimental.model.resolve. Expected providerID, id and an optional variant.",
+          })
         if (model.providerID === ref.providerID && model.id === ref.id && model.variant === ref.variant)
           return yield* resolver.resolveModel(selected.info, selected.variant)
         // Same provider only: the model may be hidden from the picker, and its credentials and hooks stay the selection's.
