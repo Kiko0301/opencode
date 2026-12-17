@@ -1,0 +1,24 @@
+diff --git a/runtime-plugin.js b/runtime-plugin.js
+--- a/runtime-plugin.js
++++ b/runtime-plugin.js
+@@ -439,6 +439,20 @@
+                 }
+                 const nodeModulesPath = isNodeModulesPath(path);
+                 if (!nodeModulesPath) {
++                    // Bun re-enters onResolve with the absolute path when resolving a relative .js import.
++                    // An async loader would break require() of modules without runtime imports.
++                    if (args.path.startsWith(".") && path.endsWith(".js") && !existsSync(path)) {
++                        let source;
++                        try {
++                            source = Bun.resolveSync(path, dirname(path));
++                        }
++                        catch {
++                            return undefined;
++                        }
++                        if (analyzeSourcePath(source).needsRuntimeSpecifierRewrite)
++                            installRewriteLoader(source);
++                        return undefined;
++                    }
+                     installRewriteLoader(path);
+                     scanPackageImports(path);
+                     return undefined;

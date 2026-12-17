@@ -115,6 +115,28 @@ test("a missing package dependency reloads when it is installed", async () => {
   expect((await sources.read(entry.href)).module).toMatchObject({ default: "installed" })
 })
 
+test.each(["js", "ts"])(
+  "a nested TypeScript renderer imported with a .%s suffix uses the host OpenTUI runtime",
+  async (ext) => {
+    await using sources = await fixture()
+    const entry = new URL("tui.ts", sources.url)
+    await Bun.write(entry, `import { base } from "./adapters/block.${ext}"; export default base`)
+    await Bun.write(
+      new URL("adapters/block.ts", sources.url),
+      'import { Renderable } from "@opentui/core"; export const base = Renderable',
+    )
+    await Bun.write(
+      new URL("node_modules/@opentui/core/package.json", sources.url),
+      '{"type":"module","main":"index.js"}',
+    )
+    await Bun.write(new URL("node_modules/@opentui/core/index.js", sources.url), "export class Renderable {}")
+    const { Renderable } = await import("@opentui/core")
+    const loaded = (await sources.read(entry.href)).module
+    if (typeof loaded !== "object" || !loaded || !("default" in loaded)) throw new Error("Missing renderer")
+    expect(loaded.default).toBe(Renderable)
+  },
+)
+
 test("shared runtime and ordinary package identities survive plugin generations", async () => {
   await using sources = await fixture()
   const entry = new URL("tui.ts", sources.url)
