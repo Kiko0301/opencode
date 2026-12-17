@@ -324,6 +324,18 @@ const signIns: ReadonlyArray<{
       }),
   },
   {
+    name: "rejects an out-of-band redirect before starting MCP OAuth discovery",
+    run: (server) =>
+      Effect.gen(function* () {
+        const failure = yield* Effect.flip(
+          signIn(server.url, { client_id: "client", redirect_uri: "urn:ietf:wg:oauth:2.0:oob" }),
+        )
+        expect(failure.message).toContain("redirect_uri")
+        expect(failure.message).toContain("loopback")
+        expect(server.state.paths).toEqual([])
+      }),
+  },
+  {
     name: "refuses an authorization endpoint that is not http or https",
     server: { metadata: { authorization_endpoint: "file:///tmp/authorize" } },
     run: (server) =>

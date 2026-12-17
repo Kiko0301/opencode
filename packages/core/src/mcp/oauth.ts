@@ -554,6 +554,11 @@ export const authorize = (input: {
   readonly methodID: Integration.MethodID
 }) =>
   Effect.gen(function* () {
+    const redirect = input.target.redirect
+    if (redirect?.protocol === "urn:")
+      return yield* Effect.fail(
+        new Error("MCP OAuth cannot receive a callback at a URN. Set redirect_uri to a loopback HTTP URL."),
+      )
     const fields = { server: input.name, methodID: input.methodID, oauthAttemptID: crypto.randomUUID() }
     const context = yield* Effect.context()
     const run = Effect.runPromiseWith(context)
@@ -569,7 +574,6 @@ export const authorize = (input: {
       { code: string; iss: string | undefined; host?: string; response?: ServerResponse },
       Error
     >()
-    const redirect = input.target.redirect
     const redirectPath = redirect?.pathname ?? "/callback"
     const state = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url")
 
