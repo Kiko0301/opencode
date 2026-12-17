@@ -419,7 +419,7 @@ describe("EditTool", () => {
                 error: {
                   type: "tool.execution",
                   message:
-                    "Could not find oldString in matches.txt. It must match exactly, including whitespace and indentation.",
+                    "Could not find oldString in matches.txt. Check indentation and internal spacing, including tabs. Edit already tried common quote, dash and Unicode space variants, then ignored trailing whitespace on whole lines.",
                 },
               })
               expect(
@@ -446,7 +446,8 @@ describe("EditTool", () => {
       const target = path.join(tmp.path, "miss.ts")
       const miss = (oldString: string, newString: string) =>
         withTool(tmp.path, edit, (registry) => executeTool(registry, call({ path: "miss.ts", oldString, newString })))
-      const missed = "Could not find oldString in miss.ts. It must match exactly, including whitespace and indentation."
+      const missed =
+        "Could not find oldString in miss.ts. Check indentation and internal spacing, including tabs. Edit already tried common quote, dash and Unicode space variants, then ignored trailing whitespace on whole lines."
       return Effect.promise(() =>
         fs.writeFile(
           target,
@@ -461,6 +462,10 @@ describe("EditTool", () => {
                 type: "tool.execution",
                 message: `${missed}\n\nThe closest lines in the file:\n3: export function run() {\n4:   const value = a()\n5:   return value + 1\n6: }`,
               },
+            })
+            expect(yield* miss("   return value + 1", "x")).toMatchObject({
+              status: "error",
+              error: { message: `${missed}\n\nThe closest lines in the file:\n5:   return value + 1` },
             })
             expect(yield* miss("  return value + 2", "  return value + 1")).toEqual({
               status: "error",
@@ -794,7 +799,14 @@ describe("EditTool", () => {
               ).toMatchObject({ status: "completed" })
               expect(
                 yield* executeTool(registry, call({ path: "add.bat", oldString: "p\nq", newString: "p\r\nq" })),
-              ).toMatchObject({ status: "error" })
+              ).toMatchObject({
+                status: "error",
+                error: {
+                  message: expect.stringContaining(
+                    "Line-ending changes require an exact match, including line endings.",
+                  ),
+                },
+              })
             }),
           ),
         ),
