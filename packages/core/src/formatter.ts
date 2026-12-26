@@ -20,6 +20,7 @@ export type Editor = {
 }
 
 export interface Interface extends State.Transformable<Editor> {
+  /** A formatter ran and may have changed the file, even if it exited unsuccessfully. */
   readonly file: (target: FileAccess.Target) => Effect.Effect<boolean>
 }
 
@@ -61,6 +62,7 @@ const layer = Layer.effect(
       const extension = path.extname(filepath)
       const matching = state.get().formatters.filter((formatter) => formatter.extensions.includes(extension))
 
+      let ran = false
       for (const formatter of matching) {
         const enabled = yield* command(formatter)
         if (enabled === false) continue
@@ -88,13 +90,14 @@ const layer = Layer.effect(
           )
         if (!result) continue
         if (result.exitCode === 0) return true
+        ran = true
         yield* Effect.logError("formatter exited unsuccessfully", {
           file: filepath,
           command: cmd,
           exitCode: result.exitCode,
         })
       }
-      return false
+      return ran
     })
 
     return Service.of({ transform: state.transform, reload: state.reload, file })

@@ -13,6 +13,7 @@ import { Info } from "@opencode/schema/config"
 import { Global } from "@opencode/util/global"
 import { LayerNode } from "@opencode/util/effect/layer-node"
 import { FileAccess } from "../src/file-access"
+import { FileWrite } from "../src/file-write"
 import { Formatter } from "../src/formatter"
 import { Location } from "../src/location"
 import { tempGlobalLayer } from "./fixture/global"
@@ -245,6 +246,31 @@ describe("Formatter", () => {
           yield* Effect.promise(() => fs.writeFile(file, "x"))
           expect(yield* format(formatter, file)).toBe(true)
           expect(yield* Effect.promise(() => fs.readFile(file, "utf8"))).toBe("xA")
+        }),
+    ),
+  )
+
+  it.live("reads partial formatter edits and restores the BOM after a nonzero exit", () =>
+    withFormatter(
+      {
+        partial: {
+          command: [
+            process.execPath,
+            "-e",
+            "require('fs').writeFileSync(process.argv.at(-1), 'corrected'); process.exit(1)",
+            "$FILE",
+          ],
+          extensions: [".partial"],
+        },
+      },
+      (formatter, directory) =>
+        Effect.gen(function* () {
+          const file = path.join(directory, "test.partial")
+          yield* Effect.promise(() => fs.writeFile(file, "\uFEFForiginal"))
+          const access = yield* FileAccess.Service
+          const target = yield* access.resolve({ path: file })
+          expect(yield* FileWrite.format(formatter, target, true)).toBe("corrected")
+          expect(yield* Effect.promise(() => fs.readFile(file, "utf8"))).toBe("\uFEFFcorrected")
         }),
     ),
   )
