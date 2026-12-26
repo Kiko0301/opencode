@@ -572,6 +572,48 @@ describe("pretty signature rendering", () => {
 })
 
 describe("JSON Schema definition scope", () => {
+  test("a named string still accepts freeform input", async () => {
+    const patch = Tool.make({
+      description: "Apply a patch",
+      input: Schema.Struct({ text: Schema.String.annotate({ identifier: "PatchText", description: "Diff" }) }),
+      freeform: true,
+      output: Schema.String,
+      execute: ({ text }) => Effect.succeed(text),
+    })
+    const runtime = CodeMode.make({ tools: { patch } })
+    expect(runtime.catalog[0]?.signature).toBe("tools.patch(/** Diff */ text: string): Promise<string>")
+    expect(await Effect.runPromise(runtime.execute('return await tools.patch("changes")'))).toMatchObject({
+      ok: true,
+      value: "changes",
+    })
+  })
+
+  test("follows chained input references and keeps local field descriptions", () => {
+    const tool = Tool.make({
+      description: "Lookup",
+      input: {
+        $ref: "#/$defs/Alias",
+        $defs: {
+          Alias: { $ref: "#/$defs/Input" },
+          Input: {
+            type: "object",
+            properties: {
+              from: { $ref: "#/$defs/City" },
+              to: { $ref: "#/$defs/City", description: "Destination" },
+            },
+            required: ["from"],
+          },
+          City: { type: "string", description: "City" },
+        },
+      },
+      execute: () => Effect.succeed(null),
+    })
+    expect(inputProperties(tool)).toEqual([
+      { name: "from", description: "City", required: true },
+      { name: "to", description: "Destination", required: false },
+    ])
+  })
+
   test.each(["Lookup Input", "café", "A/B~C% D#E"])(
     "resolves Effect definition %s in signatures and input metadata",
     (identifier) => {

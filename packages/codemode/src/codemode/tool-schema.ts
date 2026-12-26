@@ -267,12 +267,26 @@ export type InputProperty = {
   readonly required: boolean
 }
 
+const resolveInput = (schema: JsonSchema, definitions: RenderContext["definitions"]) => {
+  if (schema.$ref === undefined) return schema
+  const seen = new Set<string>()
+  while (schema.$ref !== undefined) {
+    const { $ref, ...local } = schema
+    const name = definitionName($ref)
+    if (name === undefined || seen.has(name) || !Object.hasOwn(definitions, name)) return undefined
+    seen.add(name)
+    schema = { ...definitions[name], ...local }
+  }
+  return schema
+}
+
 export const inputProperties = <R>(tool: Tool<R>): Array<InputProperty> => {
   try {
-    const schema = inputDocument(tool)?.schema
-    const required = new Set(schema?.required ?? [])
-    return Object.entries(schema?.properties ?? {}).map(([name, value]) => {
-      const description = documented(value).description
+    const document = inputDocument(tool)
+    if (!document) return []
+    const required = new Set(document.schema.required ?? [])
+    return Object.entries(document.schema.properties ?? {}).map(([name, value]) => {
+      const description = documented(resolveInput(value, document.definitions) ?? value).description
       return {
         name,
         description: typeof description === "string" ? description : undefined,
@@ -291,10 +305,11 @@ export const stringParameter = <R>(tool: Tool<R>) => {
     const document = inputDocument(tool)
     const fields = Object.entries(document?.schema.properties ?? {})
     if (document === undefined || fields.length !== 1) return undefined
-    const [name, field] = fields[0]!
-    if (field.type !== "string" || !document.schema.required?.includes(name)) return undefined
+    const [name, value] = fields[0]!
+    const field = resolveInput(value, document.definitions)
+    if (field?.type !== "string" || !document.schema.required?.includes(name)) return undefined
     const label = identifierSegment.test(name) ? name : "input"
-    const type = renderSchema(field, { definitions: document.definitions, pretty: false })
+    const type = renderSchema(value, { definitions: document.definitions, pretty: false })
     return { name, signature: `(${jsdoc(field, "").replace(/\n$/, " ")}${label}: ${type})` }
   } catch {
     return undefined
@@ -311,9 +326,7 @@ const inputDocument = <R>(tool: Tool<R>) => {
         schema: tool.input,
         definitions: { ...(tool.input.definitions ?? {}), ...(tool.input.$defs ?? {}) },
       }
-  if (document.schema.$ref === undefined) return document
-  const name = definitionName(document.schema.$ref)
-  const schema = name === undefined ? undefined : document.definitions[name]
+  const schema = resolveInput(document.schema, document.definitions)
   return schema && { schema, definitions: document.definitions }
 }
 
