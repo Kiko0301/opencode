@@ -40,10 +40,14 @@ describe("Repository", () => {
     })
   })
 
-  test("caches a host with a port under a directory per host part", () => {
-    expect(Repository.cachePath("/cache", Repository.parseRemote("ssh://git@example.com:2222/owner/repo"))).toBe(
-      path.join("/cache", "example.com", "2222", "owner", "repo"),
-    )
+  test("keeps a remote port distinct from a numeric namespace and an encoded host", () => {
+    const port = Repository.parseRemote("ssh://git@example.com:2222/owner/repo")
+    const group = Repository.parseRemote("git@example.com:2222/owner/repo")
+    const encoded = Repository.parseRemote("git@example.com%3A2222:owner/repo")
+    for (const branch of [undefined, "feature/x"]) {
+      const paths = [port, group, encoded].map((ref) => Repository.cachePath("/cache", ref, branch))
+      expect(new Set(paths).size).toBe(3)
+    }
   })
 
   test("keeps local file repositories distinct from remote repositories", () => {

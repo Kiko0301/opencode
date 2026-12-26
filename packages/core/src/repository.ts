@@ -109,11 +109,11 @@ export function isRemote(reference: Reference): reference is RemoteReference {
 
 /**
  * Checkouts are keyed by remote and branch: a branch-specific reference gets
- * its own directory so branchless refreshes can never move it. The branch is
- * percent-encoded because valid branch names may contain `/`.
+ * its own directory so branchless refreshes can never move it. Encode the
+ * authority as one component so a port cannot alias a numeric namespace.
  */
 export function cachePath(root: string, reference: Reference, branch?: string): string {
-  const base = path.join(root, ...reference.host.split(":"), ...reference.segments)
+  const base = path.join(root, encodeURIComponent(reference.host), ...reference.segments)
   return branch ? `${base}@${encodeURIComponent(branch)}` : base
 }
 
@@ -144,7 +144,6 @@ function parts(input: string) {
     .filter(Boolean)
 }
 
-// cachePath makes each `:`-separated host part a directory.
 function safeHost(input: string) {
   return Boolean(input) && !input.startsWith("-") && input.split(":").every(safeSegment)
 }
